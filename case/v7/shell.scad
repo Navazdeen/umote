@@ -6,7 +6,6 @@
 //   -> encoder with nut, wheel and carrier (U-slot, open to the back) -> contact plate -> battery.
 // Then the two back plates (backs.scad) close it.
 
-batt_end = batt_y0 + batt[1];
 bb_end = bb_y0 + bb_l;
 end_block_y = bb_end + 0.6;         // solid end: the contact plate's slot, the key plate's screws, the eyelet
 pad_x = 2.6;  pad_z = 8.25;         // plate A: brass-insert contact pads (5.2 apart)

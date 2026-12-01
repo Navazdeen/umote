@@ -1,0 +1,65 @@
+umote case v7.2.9 - for the 6x6x9.5 tact switches.
+v7.2.9: key_back.stl only.
+  - The battery lies flat on a level deck at 0.71 (v7.1: 1.65, v7.2.8: sloped 1.85 to 0.9). That's 0.95
+    more room than your v7.1 plate all along the battery: the 4.3 you measured at the bottom end
+    becomes about 5.25 for the 4.2 battery + 0.2 tape. It's as low as the plate allows: over the
+    last ~25 mm the deck is a flat pocket in the plate with 1.2 of plate left under it.
+  - Stops at the battery's bottom end, battery 0.5 short of the J5 pads (as v7.2.8).
+  - The deck is still thick at the keel end (it fills the V of the back so the battery sits flat).
+v7.2.8: key_back.stl and button_board_insulator.stl.
+  key_back (the battery door):
+  - The two stops moved from the battery's top end to its bottom end, so they hold it up, away
+    from the J5 wire pads. The battery now sits 4.5 nearer the top: its bottom end stops 0.5
+    short of the J5 pads, its top end is 2.5 from the cross wall (the wires climb in that gap).
+  - The deck slopes: 1.85 at the battery's top end down to 0.9 at its bottom end (it was flat).
+    Its last ~12 mm is a shallow pocket in the plate (up to 0.6 deep, 1.2+ of plate left under
+    it), 0.3 longer than the battery and 0.65 wider a side.
+  - Room for the 4.2 battery (+0.2 tape), to the tray's floor: 0.3 at the top end, 1.25 at the
+    bottom end (was 0.15 everywhere in v7.2.7).
+  button_board_insulator: a notch at each key-side corner, outside the board, so the wires from
+    the collar can climb to the board's edge past the tray. Otherwise as v7.2.6.
+v7.2.7: key_back.stl - the battery deck is 0.35 higher (2.0, was 1.65), for your 4.2 battery.
+  The deck was set for a 5.0 battery, so a 4.2 one had 0.5 of play under the insulator tray.
+  Now: deck 2.0 + 0.2 tape + 4.2 battery = 6.4, and the tray's floor is at 6.55, so 0.15 of play.
+  The board, the shell and the tray don't move. t1/t2 test pieces carry the new plate's ends.
+  Use 0.2 double-sided tape under the battery as before (thicker tape will pinch it).
+v7.2.6: button_board_insulator.stl only - it's a tray now, flush to the case walls.
+  - The 0.8 floor fills the cavity under the board, 0.2 off the side walls, the key-side cross
+    wall and the end block, so it can't slide (46.8 x 112.7).
+  - A 1.5 rim on all four sides stands up to the board's underside and touches it: on the bare
+    edge band (0.95 above the floor) and, where a trace reaches the edge, on the copper tape (0.5).
+    It's 0.6 in from the board's edges, cut round the 4 clip hooks and the solder joints.
+  - Windows over C1, C2, R4-R7; the J5 slot runs out through the rim and floor to the end block.
+  - Floor 0.5 clear of a 4.2 battery, floor top 0.5 under the trace tops (keep joints low, legs flush).
+  - Print floor down, rim up, no supports. With the shell face down and the board clipped in, lay it
+    rim down onto the board's copper side, then fit the battery.
+v7.2.5: caps.stl and caps_fit_test.stl - each rocker has a 0.4 foot its full length (10.4 wide) on the
+  bed. The switch pockets' corners cut through the rockers' end walls for the first 1.0, so each
+  end printed as a loose sliver that didn't sit on the bed; the foot ties them in. Round keys and
+  everything else unchanged from v7.2.4.
+v7.2.4: caps.stl and button_board_insulator.stl changed; button_board_print.stl is v7.2.2's again.
+  - Round keys and rockers fit their holes at 0.25 a side (0.6 before, which let them slide):
+    round key bodies 9.3 (8.6), rockers 9.3 x 22.3 (8.6 x 21.6), flanges 11.2 (10.6), so a
+    key pushed to one side still has 0.45 of flange under the panel (a rocker could lift out before).
+    The round keys' rib reaches 5.25 from the centre, so it stays in its notch wherever the key
+    sits. Fits the v7.1 shell you have; the D-pad sectors and OK are unchanged.
+  - The insulator is a plain flat 0.8 sheet (no rim, recess or ribs), with windows over the
+    1206 parts and the J5 wire pads. It lies on the solder joints: 0.5 clear of a 4.2 battery
+    with joints up to 0.5 high, so keep the solder low and cut the legs flush.
+  - button_board_print.stl is the v7.2.2 board (round 1.2 MCP23017 holes), byte-identical.
+v7.2.3: slotted MCP23017/Q1 holes - dropped in v7.2.4 at the user's request (v7.2.2 fits).
+v7.2.1: caps.stl - the switch pockets' corners no longer break through the cap walls.
+
+Print first:
+  caps_fit_test.stl        one round key (BACK) and the VOL rocker. Try them in your shell: they should
+                           drop in and press freely, the round key shouldn't turn, the rocker
+                           shouldn't lift out when pushed sideways. Then print caps.stl.
+Then:
+  key_back.stl             the battery door, outside down as before.
+  caps.stl                 caps, D-pad sectors, OK, both rockers. Flange side down.
+  button_board_insulator.stl  tray, floor down. Drops in rim down onto the clipped-in board.
+  button_board_print.stl   the v7.2.2 copper-tape board, if you need another one.
+
+Slicer: as v7.2.2 (elephant-foot compensation 0.15 matters for the flanges). If the fit test is
+  tight, set X-Y contour compensation to -0.05 for the caps and reprint the test.
+Everything else in this folder is byte-identical to v7.2.8.

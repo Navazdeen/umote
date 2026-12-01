@@ -1,0 +1,27 @@
+umote case v7.2.4 - for the 6x6x9.5 tact switches.
+v7.2.4: caps.stl and button_board_insulator.stl changed; button_board_print.stl is v7.2.2's again.
+  - Round keys and rockers fit their holes at 0.25 a side (0.6 before, which let them slide):
+    round key bodies 9.3 (8.6), rockers 9.3 x 22.3 (8.6 x 21.6), flanges 11.2 (10.6), so a
+    key pushed to one side still has 0.45 of flange under the panel (a rocker could lift out before).
+    The round keys' rib reaches 5.25 from the centre, so it stays in its notch wherever the key
+    sits. Fits the v7.1 shell you have; the D-pad sectors and OK are unchanged.
+  - The insulator is a plain flat 0.8 sheet (no rim, recess or ribs), with windows over the
+    1206 parts and the J5 wire pads. It lies on the solder joints: 0.5 clear of a 4.2 battery
+    with joints up to 0.5 high, so keep the solder low and cut the legs flush.
+  - button_board_print.stl is the v7.2.2 board (round 1.2 MCP23017 holes), byte-identical.
+v7.2.3: slotted MCP23017/Q1 holes - dropped in v7.2.4 at the user's request (v7.2.2 fits).
+v7.2.1: caps.stl - the switch pockets' corners no longer break through the cap walls.
+
+Print first:
+  caps_fit_test.stl        one round key (BACK) and the VOL rocker. Try them in your shell: they should
+                           drop in and press freely, the round key shouldn't turn, the rocker
+                           shouldn't lift out when pushed sideways. Then print caps.stl.
+Then:
+  caps.stl                 caps, D-pad sectors, OK, both rockers. Flange side down.
+  button_board_insulator.stl  flat sheet, print flat. Lay it on the soldered copper side, fix it with
+                           dots of double-sided tape.
+  button_board_print.stl   the v7.2.2 copper-tape board, if you need another one.
+
+Slicer: as v7.2.2 (elephant-foot compensation 0.15 matters for the flanges). If the fit test is
+  tight, set X-Y contour compensation to -0.05 for the caps and reprint the test.
+Everything else in this folder is byte-identical to v7.2.3.

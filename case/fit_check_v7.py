@@ -16,6 +16,9 @@ from fit_check_v6 import hit, cyl, wire
 SKIP = {
     ("display PCB", "shell"), ("display PCB", "head back"),        # clamped between the face bosses and the plate's posts
     ("button PCB", "shell"),                                         # in its 4 clips, against the end stops
+    ("button PCB", "insulator tray"),                                # v7.2.6: its rim touches the board's underside
+    ("copper-side SMDs", "insulator tray"),                          # a 0.8 slab under the whole board; the tray's windows clear the
+                                                                     # real 1206s (test_insulator_plate_fits_under_the_copper_board)
     ("IR LED L", "shell"), ("IR LED R", "shell"),                    # dome in the tip wall, body in its saddle
     ("EC11", "shell"), ("EC11 nut", "shell"),                        # bushing in the bulkhead's U-slot, nut against it
     ("EC11", "wheel"), ("EC11", "EC11 nut"), ("EC11", "carrier"),
@@ -58,18 +61,33 @@ def components(P, module=False):
     comp["carrier spacers"] = trimesh.util.concatenate([
         cyl([P["bb_w"] / 2 - x, P["bb_y0"] + y, P["bb_top"]], [P["bb_w"] / 2 - x, P["bb_y0"] + y, P["bb_top"] + K.SPACER_H], K.SPACER_D)
         for x, y in K.SPACERS])
-    # wires, all laid in from the back. Through the wheel zone they run in the -x notches of both
+    # v7.2.8: the battery (4.2) lies on the sloped deck: seat_z at its top end, seat_bot at its bottom end
+    b, y0 = P["batt"], P["batt_y0"]
+    bat = v6.box(-b[0] / 2, b[0] / 2, 0, b[1], 0, b[2])
+    bat.apply_transform(trimesh.transformations.rotation_matrix(np.arctan2(P["seat_bot"] - P["seat_z"], b[1]), [1, 0, 0]))
+    bat.apply_translation([0, y0, P["batt_z0"]])
+    comp["battery 46x105"] = bat
+    # wires, all laid in from the back. v7.2.8: they climb to the board's edge at the key-side corners in
+    # the 2.5 between the cross wall and the battery's top end (yk + 1.5), through the tray's corner notches. Through the wheel zone they run in the -x notches of both
     # cross walls (x -15.3..-10, beside the wheel). The battery pair leaves the battery's top end,
     # crosses low under the board's start, and runs under the display's back parts to the BAT socket.
-    comp["wire BAT"] = wire([[18, yk + 5.6, 3.2], [18, yk + 1.5, 2.5], [-11.2, yk + 1.5, 2.5], [-11.2, yk - 1, 3.5], [-11.2, yh + 3, 3.5],
+    comp["wire BAT"] = wire([[18, P["batt_y0"] - 1.0, 1.0], [18, yk + 1.5, 0.8], [-11.2, yk + 1.5, 0.8], [-11.2, yk - 1, 3.5], [-11.2, yh + 3, 3.5],
                              [-11.2, yh - 1.5, 3.2], [-11.2, 40, 3.2], [12, 20, 3.4], [18, 18, 3.4]], 1.6)
     comp["wire boards"] = wire([[-18, 40, 3.0], [-12.9, 45, 3.0], [-12.9, yh - 1.5, 3.2], [-13.4, yh + 3, 6.5],
-                                [-13.4, yk - 1, 6.5], [-13.4, yk + 3, 6.5], [-22.4, yk + 3, 6.5], [-22.4, by + 3, 8.6],
+                                [-13.4, yk - 1, 6.5], [-13.4, yk + 1.5, 4.5], [-22.4, yk + 1.5, 4.5], [-22.4, yk + 1.5, 8.6],
                                 [-22.4, by + 4, 10.8], [-21.0, by + 6, 10.8], [-21.0, by + 15.5, 10.8], [-19.7, by + 17, 10.8], [-19.7, cyy - 6, 10.7], [-16.5, cyy - 4.6, 10.7]], 1.6)
     xc = P["ec11_xf"] + P["ec11_h"] + P["carrier"][0]
-    comp["wire roller"] = wire([[xc + 0.9, cyw + 3, 8.0], [14.4, yk - 1, 4.5], [14.4, yk + 3, 4.5], [22.4, yk + 3, 4.5],
-                                [22.4, by + 3, 8.6], [22.4, by + 4, 10.8], [20.4, by + 6, 10.8], [20.2, cyy - 3.8, 10.8]], 1.6)
+    comp["wire roller"] = wire([[xc + 0.9, cyw + 3, 8.0], [14.4, yk - 1, 4.5], [14.4, yk + 1.5, 4.5], [22.4, yk + 1.5, 4.5],
+                                [22.4, yk + 1.5, 8.6], [22.4, by + 4, 10.8], [20.4, by + 6, 10.8], [20.2, cyy - 3.8, 10.8]], 1.6)
     return comp
+
+
+def tray(P, stl):
+    """pcb/stl/button_board_insulator.stl in place (v7.2.6): its STL origin is the case point
+    (-in_w/2 + 0.2, y_key_start + 0.2, ins_floor)"""
+    m = trimesh.load(os.path.join(os.path.dirname(os.path.abspath(stl)), "..", "pcb", "stl", "button_board_insulator.stl"), force="mesh")
+    m.apply_translation([-(P["W"] / 2 - P["wall"]) + 0.2, P["y_key_start"] + 0.2, P["ins_floor"]])
+    return m
 
 
 def sweep(m, v):
@@ -93,6 +111,7 @@ def main(argv):
     P = json.load(open(f"{stl}/params.json")); P["_stl"] = stl
     bad = []
     case = {n: trimesh.load(f"{stl}/{f}.stl", force="mesh") for n, f in CASE.items()}
+    case["insulator tray"] = tray(P, stl)
     comp = components(P, module)
     print(f"Components vs case (grown {grow} mm):")
     for (a, ma), (b, mb) in itertools.product(comp.items(), case.items()):

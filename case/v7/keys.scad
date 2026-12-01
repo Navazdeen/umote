@@ -66,13 +66,13 @@ module ring_cap(i) {
 }
 // d: the visible diameter; fd: flange diameter
 // rib_a turns the key rib (default: towards the tip, -y); the icon stays upright
-module round_cap(d, m, key = true, fd = flange_d - 2 * flange_shrink, rib_a = 0) {
+module round_cap(d, m, key = true, fd = key_flange_d, rib_a = 0) {
   difference() {
     union() {
       ef_flange(cap_flange) circle(d = fd);
-      if (key) rotate(rib_a) translate([0, -(d / 2 + rib_out), 0]) hull() {    // key rib, outer top edge chamfered
-        translate([-cap_rib_w / 2, 0, 0]) cube([cap_rib_w, rib_out + 1, cap_rib_h - 0.3]);
-        translate([-cap_rib_w / 2, 0.3, 0]) cube([cap_rib_w, rib_out + 0.7, cap_rib_h]);
+      if (key) rotate(rib_a) translate([0, -cap_rib_r, 0]) hull() {    // key rib, outer top edge chamfered
+        translate([-cap_rib_w / 2, 0, 0]) cube([cap_rib_w, cap_rib_r - d / 2 + 1, cap_rib_h - 0.3]);
+        translate([-cap_rib_w / 2, 0.3, 0]) cube([cap_rib_w, cap_rib_r - d / 2 + 0.7, cap_rib_h]);
       }
       cylinder(d = d, h = cap_h - cap_top_cham);
       translate([0, 0, cap_h - cap_top_cham]) cylinder(d1 = d, d2 = d - 2 * cap_top_cham, h = cap_top_cham);
@@ -121,10 +121,15 @@ module rocker(p, marks) {
   difference() {
     union() {
       // flange only along the middle: tipped, a flange at the ends would rise past the panel underside
-      ef_flange(cap_flange) intersection() { capsule2d(q, flange_d - 2 * flange_shrink); square([30, 2 * rk_flange_half], center = true); }
-      linear_extrude(rk_h - cap_top_cham) capsule2d(q, cap_d);
-      translate([0, 0, rk_h - cap_top_cham]) hull() { linear_extrude(0.01) capsule2d(q, cap_d);
-        translate([0, 0, cap_top_cham - 0.01]) linear_extrude(0.01) capsule2d(q, cap_d - 2 * cap_top_cham); }
+      ef_flange(cap_flange) intersection() { capsule2d(q, key_flange_d); square([30, 2 * rk_flange_half], center = true); }
+      // v7.2.4 foot: the pockets' square corners (r 4.67 from the switch) cut through the rocker's end walls
+      // for the first 1.0, so each end printed as a loose sliver on the bed. A 0.4 foot the rocker's full
+      // length ties them in. It's below the panel: tipped, its far end rises 0.54 to 0.16 under it; it
+      // stays inside the 11.7 collar pocket with the 0.25 of play.
+      ef_flange(rk_foot_h) capsule2d(q, rk_foot_d);
+      linear_extrude(rk_h - cap_top_cham) capsule2d(q, key_d);
+      translate([0, 0, rk_h - cap_top_cham]) hull() { linear_extrude(0.01) capsule2d(q, key_d);
+        translate([0, 0, cap_top_cham - 0.01]) linear_extrude(0.01) capsule2d(q, key_d - 2 * cap_top_cham); }
     }
     for (e = q) translate(e) rk_bore();
     for (e = q) translate(e) sw_pocket(rk_pocket_h);   // clear of the switch body when tipped and pressed
@@ -161,13 +166,18 @@ module dpad_ring() difference() {
 module caps_asm(press = 0, tip = 0) {
   for (i = [0 : 3]) translate(concat(dc, [front_in - cap_flange - press])) ring_cap(i);
   translate(concat(dc, [front_in - cap_flange - press])) ok_cap_nub();
-  for (k = round_keys) translate(concat(bpos(singles[k]), [front_in - cap_flange - press])) round_cap(cap_d, singles[k][3], rib_a = rib_a(k));
+  for (k = round_keys) translate(concat(bpos(singles[k]), [front_in - cap_flange - press])) round_cap(key_d, singles[k][3], rib_a = rib_a(k));
   translate([0, 0, -press]) rocker_at(rockers[0], tip);
   translate([0, 0, -press]) rocker_at(rockers[1]);
 }
 module caps_plate() {
   for (i = [0 : 3]) translate([i * 22 - 33, 0, 0]) translate([-dpad_sw * cos(i * 90), -dpad_sw * sin(i * 90), 0]) ring_cap(i);
   translate([-33, 24, 0]) ok_cap_nub();
-  for (j = [0 : len(round_keys) - 1]) translate([-18 + j * 13, 24, 0]) round_cap(cap_d, singles[round_keys[j]][3], rib_a = rib_a(round_keys[j]));
+  for (j = [0 : len(round_keys) - 1]) translate([-18 + j * 13, 24, 0]) round_cap(key_d, singles[round_keys[j]][3], rib_a = rib_a(round_keys[j]));
   for (j = [0, 1]) translate([-24 + j * 16, 46, 0]) rocker(rockers[j][0], rockers[j][1]);
+}
+// v7.2.4 fit test: BACK's round key and the VOL rocker, to try in the printed shell before the full set
+module caps_fit_test() {
+  round_cap(key_d, singles[1][3], rib_a = rib_a(1));
+  translate([14, 0, 0]) rocker(rockers[0][0], rockers[0][1]);
 }

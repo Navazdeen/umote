@@ -48,7 +48,7 @@ led_from_usb  = 40.58;
 // ---------- button board ----------
 bb_w = 43.0;  bb_l = 112.0;  bb_pcb = 1.6;
 sw_body = 3.8;  sw_total = 9.5;  smd_h = 0.8;  top_parts = 4.4;   // v7.2: 6x6x9.5 switch (5.7 plunger, 3.5 -> 3.0 taper); 6x6x7 in v4-v7.1
-batt = [46, 105, 5];
+batt = [46, 105, 4.2];  batt_room = 5.0;   // v7.2.6: the user's battery is 4.2 (measured); the board stays where a 5.0 one put it
 foam = 0.5;
 
 // ---------- layout along y ----------
@@ -73,16 +73,29 @@ singles = [  // [x, y, name, mark]
   [34.5, 90.0, "CH-",  13],
 ];
 cap_d = 8.6;  cap_hole = 9.8;  cap_proud = 4.0;  cap_flange = 0.8;  flange_x = 0.9;
+// cap_d is the printed v7.1 shell's reference (its rib notches and rocker fulcrums are placed from it);
+// the caps themselves are key_d since v7.2.4.
 // 0.6 a side round the caps (0.45 in v5 rubbed on the print, user 2026-11-05)
 cap_top_cham = 0.6;
+// v7.2.4: 0.6 a side was too loose (user 2026-11-26): the round keys slid off their rib notches and
+// spun, the rockers slid 0.55 sideways and lifted out past a 0.4 flange overlap. The keys now fit
+// the holes at 0.25 a side, v7's printed sliding fit (`fit`). v5's 0.45 rubbed only because those
+// holes had no lead-in; the shell now has the 0.4 x 45 deg one, and the slicer's elephant-foot
+// compensation is on.
+key_fit = 0.25;
+key_d = cap_hole - 2 * key_fit;        // 9.3: round key bodies, rocker width
+key_flange_d = 11.2;                    // round and rocker flanges: 0.7 over the 9.8 hole, 0.25 inside the 11.7 collar pocket
 rib_w = 1.2;  rib_out = 1.0;  rib_clr = 0.25;  rib_skin = 0.6;  flange_clr = 0.35;
+// the key rib's outer edge, from the key's centre: midway between the hole (4.9) and the notch's end
+// (5.55), so with key_fit of play it stays >= 0.07 inside the notch and >= 0.07 off its end
+cap_rib_r = (cap_hole / 2 + (cap_d / 2 + rib_out + rib_clr)) / 2;
 flange_d = cap_d + 2 * flange_x + 0.6;
 grip_af = 3.4;
 cap_rib_w = 1.0;
 cap_rib_h = cap_flange + top_t - rib_skin - 0.45;
 flange_shrink = 0.2;
 ef = 0.3;
-pocket_w = 6.6;  pocket_h = 0.6;  rk_pocket_h = 1.0;  pocket_roof_r = 3.7;   // roof: cap r 4.3 - 0.6 wall (v7.2.1)   // v7.2: switch-body pocket under every cap (45 deg roof, no bridge)
+pocket_w = 6.6;  pocket_h = 0.6;  rk_pocket_h = 1.0;  rk_foot_h = 0.4;  rk_foot_d = 10.4;  /* v7.2.4: full-length 0.4 foot under each rocker; see keys.scad */  pocket_roof_r = 3.7;   // roof: cap r 4.3 - 0.6 wall (v7.2.1)   // v7.2: switch-body pocket under every cap (45 deg roof, no bridge)
 side_clr = 0.6;                      // D-pad / OK gap to the plate opening, per side (0.45 in v5)
 
 // ---------- mic ----------
@@ -139,16 +152,30 @@ front_in = T - pan_t;
 touch_z  = front_in - 0.3;
 db_top = touch_z - db_front;  db_z0 = db_top - db_pcb;
 batt_foam = 0.2;                    // v7.1: double-sided tape between the deck and the battery
-seat_z = 1.65;                      // v7.1: the battery deck, flat and level (2.0 on three ribs in v7.0); the key plate's inside reaches 1.63 at the battery's end
-batt_z0 = seat_z + batt_foam;
-bb_z0  = floor_t + foam + batt[2] + smd_h;  bb_top = bb_z0 + bb_pcb;
+bb_z0  = floor_t + foam + batt_room + smd_h;  bb_top = bb_z0 + bb_pcb;
+// v7.2.6: the deck comes up under the 4.2 battery so it sits batt_gap under the insulator tray's floor
+// (pcb/make_insulator_stl.py: trace tops 0.4 under the board, 0.05 tape, 0.5 joints, 0.8 floor). It was
+// 1.65 in v7.1 (for 5.0), which left a 4.2 battery 0.5 of slop.
+ins_floor = bb_z0 - 0.4 - 0.05 - 0.5 - 0.8;   // 6.55
 act_top = bb_top + sw_total;
 pz0 = T - pan_t;
 axle_z = T + whl_proud - whl_d / 2;
 y_head_end = db_end + 0.5;          // the wheel zone starts here (0.5 past the display board)
 y_key_start = bb_y0 - 0.5;          // and ends here (0.5 before the button board)
 cy = (y_head_end + y_key_start) / 2;   // wheel axle y
-batt_y0 = bb_y0 + 6.5;             // 7 mm clear under the board's start: every wire to and from the collar crosses there
+// v7.2.8 (user): the battery sat under the J5 wire pads (board y 107.5..110.1) and the stops at its top end
+// pushed it there. Now it's 4.5 nearer the top, 0.5 short of the pads, and the stops are at its bottom end.
+// The wires still cross under the board's start, under the battery's overhanging top end.
+j5_y = 107.5;
+batt_y0 = bb_y0 + j5_y - 0.5 - batt[1];   // bb_y0 + 2.0
+batt_end = batt_y0 + batt[1];
+pocket_clr = 0.3;                   // round the battery in its pocket (0.65 a side in x)
+// v7.2.9 (user): the battery lies flat on a level deck, as low as the plate allows. The solder joints hold the
+// tray lower than ins_floor (the user measured 4.3 from the v7.1 deck, 1.65, to the tray at the bottom end),
+// so the deck goes down to where the pocket at the bottom end leaves min_skin (+0.02) of plate: about
+// 0.70, so 0.95 more room than v7.1 all along. (v7.2.8 sloped it 1.85 -> 0.9.) seat_z = seat_bot: the
+// deck's height at the battery's top and bottom ends; deck_z(y) in between.
+function deck_z(y) = seat_z + (seat_bot - seat_z) * (y - batt_y0) / batt[1];
 aa_c   = db_y0 + db_l - aa_from_ant - aa_l / 2;
 win_y0 = aa_c - win_l / 2;
 holes = [for (sx = [-1, 1], sy = [0, 1]) [sx * (db_w / 2 - db_hole_off), db_y0 + db_hole_off + sy * (db_l - 2 * db_hole_off)]];
@@ -170,6 +197,10 @@ kh = (z_ap - zb_tip) / y_ap;        // slopes (dz/dy) of the head plate and the 
 kk = -z_ap / (L - y_ap);
 function zb(y) = y <= y_ap ? zb_tip + kh * y : z_ap + kk * (y - y_ap);
 function zs(y) = zb(y) + back_t;
+seat_z = zb(batt_end + pocket_clr) + min_skin + 0.02;   // 0.70
+seat_bot = seat_z;
+batt_z0 = seat_z + batt_foam;
+batt_gap = ins_floor - (batt_z0 + batt[2]);              // to the tray's floor as modelled (the real tray sits lower)
 z_seat = 1.5;                       // the 4 display screws' heads sit here, so all four are the same M2 x 12
 ec11_top = axle_z + ec11_w / 2;
 
@@ -177,7 +208,8 @@ assert(in_w / 2 - batt[0] / 2 >= 0.5, "battery side clearance");
 assert(batt_y0 + batt[1] <= bb_y0 + bb_l, "battery under the button board");
 assert(bb_top + max(sw_body, top_parts) + 0.3 <= front_in, "button board parts hit the face panel");
 assert(db_z0 - db_back >= zs(db_y0) + 0.3, "display back parts hit the head plate");
-assert(zs(batt_y0 + batt[1]) <= seat_z && batt_z0 >= seat_z, "battery seat above the key plate");
+assert(deck_z(batt_end + pocket_clr) - zb(batt_end + pocket_clr) >= min_skin, "skin under the battery pocket");
+assert(batt_y0 - y_key_start >= 2.0, "battery's top end clear of the key-side cross wall");
 assert(whl_well - zb(cy) >= min_panel, "back skin under the wheel >= 2.0");
 assert(T - ec11_top - ec11_gap >= min_panel, "collar skin over the EC11 >= 2.0");
 assert(bush_end >= whl_x + whl_w / 2 + 0.5 - 1e-6, "bushing end clears the wheel's inner face by 0.5");

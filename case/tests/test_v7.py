@@ -135,10 +135,16 @@ def test_side_walls_are_2_4(P):
 
 
 def test_back_plates_are_2_0_and_cover_the_whole_back(P):
+    # v7.2.8: except under the battery's pocket at the bottom end, where it's >= min_skin (1.2)
     h, k = load("asm_head_back"), load("asm_key_back")
-    for m, ys in ((h, [10, 30, 50, 70, 95]), (k, [110, 140, 170, 200, 218])):
-        pts = [[x, y, zb(P, y) + d] for x in (-18, -6, 6, 18) for y in ys for d in (0.1, 1.0, P["back_t"] - 0.1)]
-        assert solid(m, pts)
+    deck = lambda y: P["seat_z"] + (P["seat_bot"] - P["seat_z"]) * (y - P["batt_y0"]) / P["batt"][1]
+    pocket = lambda y: P["batt_y0"] - P["pocket_clr"] <= y <= P["batt_end"] + P["pocket_clr"]
+    for m, ys in ((h, [10, 30, 50, 70, 95]), (k, [110, 140, 170, 200, 205, 209, 218])):
+        for y in ys:
+            top = min(P["back_t"], deck(y) - zb(P, y)) if m is k and pocket(y) else P["back_t"]
+            assert top >= P["min_skin"]
+            pts = [[x, y, zb(P, y) + d] for x in (-18, -6, 6, 18) for d in (0.1, 1.0, top - 0.1)]
+            assert solid(m, pts), f"back at y {y}"
 
 
 def test_back_is_closed_under_the_wheel(P):
@@ -216,14 +222,27 @@ def test_key_plate_hooks_under_the_cheeks(P):
     assert fc.hit(lifted, load("asm_shell"), tol=0.05) is not None
 
 
-def test_battery_sits_on_a_flat_deck(P):
-    # v7.1: one level deck from lip to lip (v7.0 had three ribs), so the battery can be taped down
+def test_battery_deck_slopes_into_a_pocket_with_stops_at_the_bottom(P):
+    """v7.2.8 (user): the deck is a plane from seat_z at the battery's top end down to seat_bot at its
+    bottom end, where it's a pocket in the plate (>= 1.2 of skin under it); the two stops are at the
+    battery's bottom end (they were at its top end and pushed it under the J5 pads), and the battery
+    ends 0.5 short of the pads."""
     k = load("asm_key_back")
-    assert P["batt_z0"] >= P["seat_z"]
-    xs = [-P["batt"][0] / 2 + 0.5, *P["rib_x"], -7.5, 7.5, P["batt"][0] / 2 - 0.5]
-    ys = (P["batt_y0"] + 10, P["batt_y0"] + 50, P["batt_end"] - 10)
-    assert solid(k, [[x, y, P["seat_z"] - 0.1] for x in xs for y in ys])
-    assert not any(k.contains([[x, y, P["seat_z"] + 0.1] for x in xs for y in ys]))
+    y0, y1 = P["batt_y0"], P["batt_end"]
+    dz = lambda y: P["seat_z"] + (P["seat_bot"] - P["seat_z"]) * (y - y0) / P["batt"][1]
+    zb = lambda y: P["z_ap"] + P["kk"] * (y - P["y_ap"])
+    assert P["seat_bot"] <= P["seat_z"] <= 1.65 - 0.9, "v7.2.9: level, 0.95 under v7.1's deck"
+    assert y1 <= P["bb_y0"] + P["j5_y"] - 0.5 + 1e-6, "battery under the J5 pads"
+    xs = [-P["batt"][0] / 2 + 0.5, -15, -7.5, 0, 7.5, 15, P["batt"][0] / 2 - 0.5]
+    ys = (y0 + 10, y0 + 50, y0 + 90, y1 - 1)
+    assert solid(k, [[x, y, dz(y) - 0.1] for x in xs for y in ys])
+    assert not any(k.contains([[x, y, dz(y) + 0.1] for x in xs for y in ys]))
+    for y in (y1 - 1, y1 + P["pocket_clr"] - 0.05):
+        assert dz(y) - zb(y) >= P["min_skin"], f"skin under the pocket at y {y:.1f}"
+        assert solid(k, [[x, y, z] for x in xs for z in np.linspace(zb(y) + 0.1, dz(y) - 0.1, 5)])
+    stops = [[sx, y1 + P["pocket_clr"] + 1.5, dz(y1) + 1.0] for sx in (-8, 8)]
+    assert solid(k, stops), "stops at the battery's bottom end"
+    assert not any(k.contains([[sx, y0 - 1.5, P["seat_z"] + 0.6] for sx in (-8, 8)])), "no stops at its top end"
 
 
 @pytest.mark.parametrize("plate,body", [("asm_pogo_plate_a", "asm_shell"), ("asm_pogo_plate_b", "asm_shell"),
@@ -380,30 +399,50 @@ def test_copper_board_fits_the_v7_1_hooks_and_spacers():
 
 
 def test_insulator_plate_fits_under_the_copper_board(P):
-    """button_board_insulator.stl, a tray: 0.8 thick, on the copper tape over the 1.0 traces, clear of
-    the shell (walls, clips, end stops), nothing over a solder joint, ribs only on trace tops."""
+    """button_board_insulator.stl, v7.2.6 (user 2026-11-26: flush to all the walls, a tray whose four
+    sides touch the board). A 0.8 floor fills the cavity under the board 0.2 off the walls, so it can't
+    slide more than that; a rim on all four sides touches the board's underside (bare band or copper
+    tape), clear of the shell, the clips, the key plate and the board; batt_gap (0.15) over the 4.2 battery;
+    windows over every copper-side 1206 part and the J5 pads."""
     pcb = os.path.join(os.path.dirname(__file__), "..", "..", "pcb", "stl")
-    plate = trimesh.load(os.path.join(pcb, "button_board_insulator.stl"))
-    assert plate.is_watertight and plate.extents[2] == pytest.approx(0.8, abs=0.01)
-    # print frame -> case: stl (x, y) = (43 - bx, 112 - by), board (bx, by) -> case (bb_w/2 - bx, bb_y0 + by)
-    m = plate.copy()
-    m.apply_transform(np.diag([1, -1, 1, 1]))
-    m.apply_translation([-P["bb_w"] / 2, P["bb_y0"] + P["bb_l"], P["bb_top"] - 2.0 - 0.05 - 0.8])   # trace tops 2.0 under the component side (v7.2.2)
-    i = trimesh.boolean.intersection([m, load("asm_shell")], engine="manifold")
-    assert i.is_empty or i.volume < 1e-3, f"the plate hits the shell: {i.volume:.3f} mm3"
-    board = trimesh.load(os.path.join(pcb, "button_board_print.stl"))
-    # every hole of the copper board (empty through its base) has the plate's pocket over it
-    xs, ys = np.meshgrid(np.arange(0.5, 43, 0.5), np.arange(0.5, 112, 0.5))
-    pts = np.c_[xs.ravel(), ys.ravel()]
-    in_hole = ~board.contains(np.c_[pts, np.full(len(pts), 0.8)])
-    hole_pts = pts[in_hole & board.contains(np.c_[pts + [0.9, 0], np.full(len(pts), 0.8)])]
-    assert len(hole_pts) > 50
-    assert not plate.contains(np.c_[hole_pts, np.full(len(hole_pts), 0.6)]).any(), "plastic over a solder joint"
-    # tray (v7.2): inside the 1.5 rim, every rib point rests on a trace top
-    inner = pts[(pts[:, 0] > 2.4) & (pts[:, 0] < 40.6) & (pts[:, 1] > 1.7) & (pts[:, 1] < 110.3)]
-    rib = inner[plate.contains(np.c_[inner, np.full(len(inner), 0.6)])]
-    assert len(rib) > 100, "no ribs"
-    assert board.contains(np.c_[rib, np.full(len(rib), board.bounds[1][2] - 0.3)]).all(), "a rib off the traces"
+    tray = trimesh.load(os.path.join(pcb, "button_board_insulator.stl"))
+    assert tray.is_watertight and tray.body_count == 1
+    in_hw = P["W"] / 2 - P["wall"]
+    z0 = P["bb_z0"] - 0.4 - 0.05 - 0.5 - 0.8           # trace tops 0.4 under the board, tape, 0.5 of joints, the floor
+    assert tray.bounds[0] == pytest.approx([0, 0, 0], abs=1e-3)
+    tray.apply_translation([-in_hw + 0.2, P["y_key_start"] + 0.2, z0])
+    assert tray.bounds[1][2] == pytest.approx(P["bb_z0"], abs=0.01), "the rim reaches the board's underside"
+    assert z0 == pytest.approx(P["ins_floor"], abs=1e-6)
+    assert z0 - (P["seat_z"] + 0.2 + P["batt"][2]) >= 0.3, "battery to the tray"
+    case = [load("asm_shell"), load("asm_key_back")]
+    vol = lambda a, b: (lambda i: 0.0 if i.is_empty else i.volume)(trimesh.boolean.intersection([a, b], engine="manifold"))
+    for m in case:
+        assert vol(tray, m) < 1e-3, "the tray hits the case"
+    board = trimesh.load(os.path.join(pcb, "button_board_print.stl"))     # copper side up -> case
+    board.apply_transform(np.diag([1, -1, -1, 1]))
+    board.apply_translation([-P["bb_w"] / 2, P["bb_y0"] + P["bb_l"], P["bb_z0"] + P["bb_pcb"]])
+    assert vol(tray, board) < 1e-3, "the tray hits the board"
+    # flush: 0.3 any way and it meets a wall
+    for d in ([0.3, 0, 0], [-0.3, 0, 0], [0, 0.3, 0], [0, -0.3, 0]):
+        t = tray.copy(); t.apply_translation(d)
+        assert sum(vol(t, m) for m in case) > 0.5, f"free to slide {d}"
+    # all four sides touch the board: lifted 0.1, the rim meets it along each edge
+    t = tray.copy(); t.apply_translation([0, 0, 0.1])
+    touch = trimesh.boolean.intersection([t, board], engine="manifold")
+    y0, y1 = P["bb_y0"], P["bb_y0"] + P["bb_l"]
+    for name, lo, hi in (("start", [-30, y0 - 1, 0], [30, y0 + 6, 20]), ("end", [-30, y1 - 6, 0], [30, y1 + 1, 20]),
+                         ("-x", [-30, y0 + 6, 0], [-15, y1 - 6, 20]), ("+x", [15, y0 + 6, 0], [30, y1 - 6, 20])):
+        area = vol(touch, trimesh.creation.box(bounds=[lo, hi])) / 0.1
+        assert area > 20, f"the rim doesn't touch the board on the {name} side ({area:.1f} mm2)"
+    # no plastic over a copper-side part's pads (1206) or the J5 wire pads
+    import pickle
+    res = pickle.load(open(os.path.join(pcb, "..", "best.pkl"), "rb"))
+    for part in _B.build(res["assign"], res["layout"]):
+        if part.kind in ("R_1206", "C_1206", "HDR_1x10"):
+            for p in part.pads:
+                q = [[P["bb_w"] / 2 - p.x + dx, P["bb_y0"] + p.y + dy, z] for dx in (-0.6, 0, 0.6) for dy in (-0.6, 0, 0.6)
+                     for z in (z0 + 0.4, z0 + 1.2)]
+                assert not tray.contains(q).any(), f"plastic over {part.ref}.{p.num}"
 
 
 def test_cap_walls_round_the_switch_pockets(P):
@@ -424,7 +463,7 @@ def test_cap_walls_round_the_switch_pockets(P):
 def test_copper_board_lets_the_legs_through():
     """v7.2.2: the legs didn't come through 1.6 base + 1.0 traces, and the MCP23017's 0.9 holes were too
     small. The board is 2.0 at every hole (1.0 base inside a 1.6 rim, trace tops level), the DIP-28
-    holes are 1.0 x 1.6 slots (v7.2.3) and the component side is still flat (the switches and caps don't move)."""
+    holes are 1.2 and the component side is still flat (the switches and caps don't move)."""
     import pickle
     pcb = os.path.join(os.path.dirname(__file__), "..", "..", "pcb")
     m = trimesh.load(os.path.join(pcb, "stl", "button_board_print.stl"))
@@ -433,12 +472,51 @@ def test_copper_board_lets_the_legs_through():
     dip = [p for pt in parts if pt.kind == "DIP28" for p in pt.pads]
     for p in dip:
         x, y = m.bounds[0][0] + 43.0 - p.x, m.bounds[0][1] + 112.0 - p.y      # printed copper side up, mirrored
-        slot = [[x + dx, y + dy, z] for dx, dy in ((0.45, 0), (-0.45, 0), (0, 0.75), (0, -0.75), (0.3, 0.5), (-0.3, -0.5)) for z in (0.5, 1.5)]
-        assert empty(m, slot), f"DIP slot at ({p.x}, {p.y}) under 1.0 x 1.6"
-        # >= 0.45 of ring towards the neighbouring pins, at trace level (0.35 was dropped by the slicer)
-        assert solid(m, [[x + s * 0.55, y, 1.5] for s in (-1, 1)] + [[x + s * 0.9, y, 1.5] for s in (-1, 1)]), f"thin DIP ring at ({p.x}, {p.y})"
+        ring = [[x + 0.58 * np.cos(a), y + 0.58 * np.sin(a), z] for a in np.linspace(0, 2 * np.pi, 8, endpoint=False) for z in (0.5, 1.5)]
+        assert empty(m, ring), f"DIP hole at ({p.x}, {p.y}) under 1.2"
     # the middle is 1.0 thick away from the traces, the rim 1.6 (it carries the chamfers onto the hooks)
     cx, cy = m.bounds[:, 0].mean(), m.bounds[:, 1].mean()
     assert solid(m, [[m.bounds[0][0] + 1.2, cy, 1.5], [m.bounds[1][0] - 1.2, cy, 1.5]])
     bare = [[x, y, 1.3] for x in np.linspace(cx - 15, cx + 15, 31) for y in np.linspace(cy - 40, cy + 40, 81)]
     assert (~m.contains(bare)).sum() > 0.3 * len(bare), "middle not thinned"
+
+
+def test_keys_fit_their_holes(P):
+    """v7.2.4 (user 2026-11-26): at 0.6 a side the round keys slid off their rib notches and spun, and
+    the rockers slid 0.55 sideways and lifted out past a 0.4 flange overlap. Keys now fit the printed
+    v7.1 shell's 9.8 holes at 0.25 a side (v7's printed sliding fit). Wherever a key slides to inside
+    its hole: its flange still overlaps the hole, its rib stays in the notch and off the notch's end,
+    and its flange stays inside the collar pocket."""
+    hole, play = P["cap_hole"] / 2, (P["cap_hole"] - P["key_d"]) / 2
+    assert play == pytest.approx(0.25, abs=1e-6)
+    pocket = (P["flange_d"] + 2 * P["flange_clr"]) / 2                       # the shell's collar pocket (11.7)
+    flange = P["key_flange_d"] / 2
+    assert flange - play - hole >= 0.4, "a key slid to one side lifts out past its flange"
+    assert pocket - flange >= play - 1e-6, "the flange binds in the collar pocket before the body meets the hole"
+    notch_end = P["cap_d"] / 2 + P["rib_out"] + P["rib_clr"]               # 5.55 in the printed shell
+    r = P["cap_rib_r"]
+    assert r - play - hole >= 0.05, "a key slid away from its notch drops its rib out and spins"
+    assert notch_end - (r + play) >= 0.05, "a key slid towards its notch jams its rib on the notch's end"
+    assert (P["rib_w"] + 2 * P["rib_clr"] - P["cap_rib_w"]) / 2 >= play, "a key slid sideways catches its rib on the notch's side"
+    # and in the model: inside the panel the round keys are 9.3 across and the rockers 9.3 x 22.3
+    from shapely.geometry import Polygon
+    caps = load("caps_asm")
+    sec, _ = caps.section(plane_origin=[0, 0, P["front_in"] + 1.0], plane_normal=[0, 0, 1]).to_2D()
+    sizes = []
+    for poly in sec.polygons_full:
+        c = list(poly.minimum_rotated_rectangle.exterior.coords)
+        sizes.append(tuple(sorted(round(float(np.hypot(c[i + 1][0] - c[i][0], c[i + 1][1] - c[i][1])), 1) for i in (0, 1))))
+    assert sizes.count((9.3, 9.3)) == 5 and sizes.count((9.3, 22.3)) == 2, sizes
+
+
+def test_every_cap_prints_as_one_piece_on_the_bed():
+    """v7.2.4 (user 2026-11-26): the rockers' first layers didn't sit on the bed as one piece. Their
+    switch pockets' square corners cut through the end walls, so each end was a loose sliver for the
+    first 1.0. A 0.4 foot under each rocker ties them in: every cap's bed layers are one island."""
+    m = load("caps")
+    for p in m.split(only_watertight=False):
+        for z in (0.05, 0.15, 0.3):
+            sec = p.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
+            if sec is None:
+                continue
+            assert len(sec.to_2D()[0].polygons_full) == 1, f"cap at {np.round(p.centroid[:2], 1)} splits at z {z}"

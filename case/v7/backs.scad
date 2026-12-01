@@ -45,18 +45,32 @@ module head_back() difference() {
   for (p = s2) csk_at(p, zb(p[1]) + m2[3]);
   vgroove();
 }
-batt_stop = [[-8, 4], [8, 4]];      // x, width: two low wedges at the battery's top end
+batt_stop = [[-8, 4], [8, 4]];  stop_h = 1.5;   // x, width: two low wedges at the battery's bottom end (v7.2.8; top end before), height over the deck
+// v7.2.8: the deck is a plane, deck_z(y): solid under it from y0 to y1 (deck_solid), and the battery's room
+// over it (deck_room) is cut out of the plate, which makes the pocket at the bottom end and trims the
+// lips' ends where they'd stand over the plane
+module deck_slab(y0, y1, z_lo, z_hi_add) hull() for (y = [y0, y1 - 0.01])
+  translate([-deck_x, y, z_lo]) cube([2 * deck_x, 0.01, deck_z(y) + z_hi_add - z_lo]);
+module deck_solid(y0, y1) deck_slab(y0, y1, -30, 0);
+module deck_room(y0, y1) hull() for (y = [y0, y1 - 0.01]) translate([-deck_x, y, deck_z(y)]) cube([2 * deck_x, 0.01, 20]);
 module key_back() difference() {
   union() {
-    difference() { plate_layer(); head_side(-0.15); }
-    intersection() { above_back(back_t - 0.01); union() {
-      lip(y_ap + 4.5, 170);
-      translate([-deck_x, batt_y0 + 2, -30]) cube([2 * deck_x, batt[1] - 4, 30 + seat_z]);
-      // 45 deg face towards the battery: the plate comes off along that line
-      for (s = batt_stop) let(b = batt_y0 - 0.4) translate([s[0] - s[1] / 2, 0, 0]) rotate([90, 0, 90]) linear_extrude(s[1])
-        polygon([[b, -30], [b, seat_z], [b - 1.2, seat_z + 1.2], [b - 3.0, seat_z + 1.2], [b - 3.0, -30]]);
-      for (g = groove_x) translate([g[0] + fit, 0, 0]) rotate([90, 0, 90]) linear_extrude(g[1] - g[0] - 2 * fit) tongue2d(0);
-    } }
+    difference() {
+      union() {
+        difference() { plate_layer(); head_side(-0.15); }
+        intersection() { above_back(back_t - 0.01); union() {
+          lip(y_ap + 4.5, 170);
+          deck_solid(batt_y0 + 2, batt_end + pocket_clr);
+          for (g = groove_x) translate([g[0] + fit, 0, 0]) rotate([90, 0, 90]) linear_extrude(g[1] - g[0] - 2 * fit) tongue2d(0);
+        } }
+      }
+      deck_room(batt_y0 - pocket_clr, batt_end + pocket_clr);
+    }
+    // the stops, at the battery's bottom end (v7.2.8; at its top end before), 45 deg towards it
+    for (s = batt_stop) let(b = batt_end + pocket_clr, t = deck_z(batt_end) + stop_h)
+      intersection() { above_back(back_t - 0.01);
+        translate([s[0] - s[1] / 2, 0, 0]) rotate([90, 0, 90]) linear_extrude(s[1])
+          polygon([[b, -30], [b, t - 1.2], [b + 1.2, t], [b + 3.0, t], [b + 3.0, -30]]); }
   }
   for (p = ps) csk_at(p, zb(p[1]) + m2[3]);
   vgroove();

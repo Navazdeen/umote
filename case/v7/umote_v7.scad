@@ -18,7 +18,7 @@ P = [["W", W], ["wall", wall], ["tip_wall", tip_wall], ["T", T], ["L", L], ["the
   ["db_end", db_end], ["db_top", db_top], ["db_z0", db_z0], ["lcd_from_ant", lcd_from_ant], ["lcd_l", lcd_l],
   ["bb_w", bb_w], ["bb_l", bb_l], ["bb_pcb", bb_pcb], ["bb_y0", bb_y0], ["bb_z0", bb_z0], ["bb_top", bb_top],
   ["sw_body", sw_body], ["sw_total", sw_total], ["smd_h", smd_h], ["top_parts", top_parts],
-  ["batt", batt], ["batt_y0", batt_y0], ["batt_z0", batt_z0], ["floor_t", floor_t], ["seat_z", seat_z],
+  ["batt", batt], ["batt_y0", batt_y0], ["batt_z0", batt_z0], ["floor_t", floor_t], ["seat_z", seat_z], ["ins_floor", ins_floor], ["batt_gap", batt_gap], ["seat_bot", seat_bot], ["pocket_clr", pocket_clr], ["j5_y", j5_y], ["batt_room", batt_room],
   ["ir_x", ir_x], ["ir_z", ir_z], ["front_in", front_in], ["pan_t", pan_t], ["pz0", pz0],
   ["y_head_end", y_head_end], ["y_key_start", y_key_start], ["cy", cy], ["axle_z", axle_z],
   ["whl_d", whl_d], ["whl_w", whl_w], ["whl_x", whl_x], ["whl_proud", whl_proud], ["whl_gap", whl_gap], ["whl_well", whl_well],
@@ -31,7 +31,8 @@ P = [["W", W], ["wall", wall], ["tip_wall", tip_wall], ["T", T], ["L", L], ["the
   ["magnet", magnet], ["dmag_x", dmag_x], ["dmag_z", dmag_z], ["pad_insert", pad_insert], ["pad_x", pad_x], ["pad_z", pad_z],
   ["pogo_d", pogo_d], ["pogo_l", pogo_l], ["roll_z", roll_z], ["roll", roll], ["cap_proud", cap_proud],
   ["pp_w", pp_w], ["pp_z0", pp_z0], ["pp_t", pp_t], ["conn_b", conn_b], ["end_block_y", end_block_y],
-  ["cap_hole", cap_hole], ["cap_d", cap_d], ["side_clr", side_clr], ["batt_end", batt_end], ["bb_end", bb_end], ["eye", eye],
+  ["cap_hole", cap_hole], ["cap_d", cap_d], ["key_d", key_d], ["key_flange_d", key_flange_d], ["cap_rib_r", cap_rib_r],
+  ["rib_out", rib_out], ["rib_clr", rib_clr], ["rib_w", rib_w], ["cap_rib_w", cap_rib_w], ["flange_clr", flange_clr], ["flange_d", flange_d], ["side_clr", side_clr], ["batt_end", batt_end], ["bb_end", bb_end], ["eye", eye],
   ["clip_y", clip_y], ["rib_x", rib_x], ["dock_g", dock_g],
   ["act_top", act_top], ["sock", sock], ["cap_h", cap_h], ["clip_t", clip_t], ["clip_w", clip_w], ["pocket_w", pocket_w]];
 function jv(v) = is_list(v) ? str("[", jl(v, 0), "]") : str(v);
@@ -67,6 +68,7 @@ else if (part == "asm_ec11") ec11_model();
 else if (part == "asm_nut") ec11_nut_model();
 else if (part == "asm_carrier") carrier_model();
 else if (part == "caps") caps_plate();
+else if (part == "caps_fit_test") caps_fit_test();
 else if (part == "caps_asm") caps_asm();
 else if (part == "caps_asm_pressed") caps_asm(press = 0.3);
 else if (part == "caps_asm_rocker_tilt") caps_asm(tip = 0.3);

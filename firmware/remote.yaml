@@ -88,6 +88,12 @@ esphome:
       then:
         - lambda: |-
             id(g_board_ok) = !id(mcp).is_failed();
+            // INT push-pull: ESPHome only ever sets IOCON.ODR, never clears it, and the MCP23017 keeps
+            // its registers through deep sleep, so an old open-drain setting would survive the update.
+            if (id(g_board_ok)) {
+              uint8_t iocon;
+              if (id(mcp).read_byte(0x0A, &iocon) && (iocon & 0x04)) id(mcp).write_byte(0x0A, iocon & ~0x04);
+            }
             switch (esp_sleep_get_wakeup_cause()) {
               case ESP_SLEEP_WAKEUP_EXT0: id(g_wake) = 1; break;
               case ESP_SLEEP_WAKEUP_EXT1: id(g_wake) = 2; break;
@@ -178,7 +184,8 @@ packages:
 globals:
   - { id: g_wake_keys, type: uint16_t, initial_value: '0' }
   - { id: g_armed, type: bool, initial_value: 'true' }      # false until the waking tap is released
-  - { id: g_touched, type: bool, initial_value: 'false' }   # touched since this wake
+  - { id: g_touched, type: bool, initial_value: 'false' }   # touched, or a 2nd key, since this wake
+  - { id: g_replaying, type: bool, initial_value: 'false' } # start_session is replaying the waking key
   - { id: g_awake_until, type: uint32_t, initial_value: '0' }  # millis(); sleep is held off until then
   - { id: g_bright, type: float, initial_value: '0.7' }
   - { id: g_idle_ms, type: uint32_t, initial_value: '20000' }
@@ -458,8 +465,11 @@ script:
                 then:
                   - script.execute: net_up
             - lambda: |-
+                // press runs to the end inside execute() (no delays), so the flag covers just the replay
+                id(g_replaying) = true;
                 for (int k = 0; k < 16; k++)
                   if (id(g_wake_keys) & (1 << k)) id(press).execute(k);
+                id(g_replaying) = false;
 
   # Every input restarts this. Backlight and timeout depend on how we woke and the battery.
   - id: idle_timer
@@ -467,7 +477,7 @@ script:
     then:
       - script.stop: go_to_sleep
       - lambda: |-
-          bool full = id(g_touched) || id(g_wake) != 1;       // a key wake gets a dim glance only
+          bool full = id(g_touched) || id(g_wake) != 1;       // a key wake: dim glance until a 2nd key or a tap
           float b = umote::backlight_level(id(g_brightness));   // Settings > Brightness, never below 30 %
           if (id(g_mode)) b = umote::BACKLIGHT_MIN;                  // saver modes: dimmest usable level
           id(g_bright) = full ? b : std::min(b, 0.2f);
@@ -540,10 +550,13 @@ script:
             id(mcp).read_byte(0x13, &b);
             return (~((b << 8) | a) & ${key_mask}) == 0;
           }()));
-          // key wake: MCP23017 INTA, active low, 10k pull-up on the button board. Not armed when
+          // key wake: MCP23017 INTA, active low, push-pull (no pull-up on the button board). Not armed when
           // the board is missing (IO35 floats) or a key is jammed (it would wake at once).
-          if (id(g_board_ok) && !stuck)
-            esp_sleep_enable_ext0_wakeup(GPIO_NUM_35, 0);
+          // IO35 must read high (INT idle) or the wake fires at once: a wake loop, ~7 s per cycle.
+          if (id(g_board_ok) && !stuck) {
+            if (gpio_get_level(GPIO_NUM_35)) esp_sleep_enable_ext0_wakeup(GPIO_NUM_35, 0);
+            else ESP_LOGW("sleep", "IO35 (MCP23017 INT) is low: key wake not armed");
+          }
           // timer wake: look for a charger; a jammed key is looked at again too
           uint32_t nap_min = ${poll_idle_min};
           if (stuck) nap_min = std::min<uint32_t>(nap_min, 10);
@@ -592,6 +605,8 @@ script:
   - id: press
     parameters: { k: int }
     then:
+      # the waking key gets the dim glance; any key after it wakes the screen fully, like a tap
+      - lambda: 'if (!id(g_replaying)) id(g_touched) = true;'
       - script.execute: idle_timer
       - lambda: |-
           using umote::Key; using umote::Target;
@@ -605,6 +620,8 @@ script:
           auto page = (umote::Page) ui::pg.current;
           auto a = umote::route(page, it->second, id(g_vol_to_tv), ui::sheet_open());
           std::string code = a.code;
+          ESP_LOGD("key", "press k=%d page=%d sheet=%d -> target=%d code=%s", k, (int) page,
+                   (int) ui::sheet_open(), (int) a.target, code.c_str());
           switch (a.target) {
             case Target::TV_KEY: id(tv_key).execute(code); break;
             case Target::SOUNDBAR_IR: id(soundbar_ir).execute(code); break;
@@ -619,6 +636,27 @@ script:
               if (page == umote::Page::SETTINGS && it->second == Key::BACK) ui::settings_key("BACK");
               break;
           }
+
+  # Hold to repeat, like a TV remote: d-pad, VOL and CH. After 0.5 s held, the key is sent again every
+  # 0.2 s until it is let go. Restarted by the next key, so only the key held last repeats.
+  - id: key_repeat
+    mode: restart
+    parameters: { k: int }
+    then:
+      - delay: 500ms
+      - while:
+          condition:
+            lambda: |-
+              switch (k) {
+                case 0: return id(k_right).state;     case 3: return id(k_down).state;
+                case 5: return id(k_up).state;        case 6: return id(k_left).state;
+                case 10: return id(k_vol_down).state; case 11: return id(k_vol_up).state;
+                case 12: return id(k_ch_down).state;  case 15: return id(k_ch_up).state;
+                default: return false;
+              }
+          then:
+            - script.execute: { id: press, k: !lambda 'return k;' }
+            - delay: 200ms
 
   # ---- hooks called by the UI (ui.yaml / ui_lv.h) ----
   - id: ui_launch
@@ -1058,7 +1096,8 @@ i2c:
 mcp23017:
   - id: mcp
     address: 0x20
-    open_drain_interrupt: true   # INTA is wired to IO35 with a 10k pull-up
+    open_drain_interrupt: false  # push-pull: the "pads" button board has no INT pull-up and IO35
+                                 # has no internal one, so open-drain left IO35 floating low (wake loop)
     interrupt_pin: GPIO35        # also makes ESPHome set IOCON.MIRROR, so port-B keys
                                  # (POWER, VOL, CH, MUTE) reach INTA and can wake the ESP32
 
@@ -1072,17 +1111,17 @@ binary_sensor:
   # Bit numbers from pcb/fab/pinmap.json (GPA0..7 = 0..7, GPB0 = 8).
   # The filter drops every reading while the board is missing.
   - { platform: gpio, id: k_right, pin: { mcp23xxx: mcp, number: 0, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
-      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 0 } ] }
+      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 0 }, script.execute: { id: key_repeat, k: 0 } ] }
   - platform: gpio
     id: k_voice
     pin: { mcp23xxx: mcp, number: 1, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE }
     filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ]
-    on_press: [ script.execute: idle_timer, script.execute: voice_start ]
+    on_press: [ lambda: 'id(g_touched) = true;', script.execute: idle_timer, script.execute: voice_start ]
     on_release: [ script.execute: voice_stop ]
   - { platform: gpio, id: k_home, pin: { mcp23xxx: mcp, number: 2, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
       filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 2 } ] }
   - { platform: gpio, id: k_down, pin: { mcp23xxx: mcp, number: 3, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
-      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 3 } ] }
+      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 3 }, script.execute: { id: key_repeat, k: 3 } ] }
   - platform: gpio
     id: k_ok
     pin: { mcp23xxx: mcp, number: 4, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE }
@@ -1091,23 +1130,23 @@ binary_sensor:
       - { min_length: 10ms, max_length: 500ms, then: [ script.execute: { id: press, k: 4 } ] }
       - { min_length: 500ms, max_length: 5s, then: [ script.execute: { id: press, k: 16 } ] }
   - { platform: gpio, id: k_up, pin: { mcp23xxx: mcp, number: 5, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
-      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 5 } ] }
+      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 5 }, script.execute: { id: key_repeat, k: 5 } ] }
   - { platform: gpio, id: k_left, pin: { mcp23xxx: mcp, number: 6, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
-      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 6 } ] }
+      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 6 }, script.execute: { id: key_repeat, k: 6 } ] }
   - { platform: gpio, id: k_back, pin: { mcp23xxx: mcp, number: 7, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
       filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 7 } ] }
   - { platform: gpio, id: k_power, pin: { mcp23xxx: mcp, number: 8, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
       filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 8 } ] }
   - { platform: gpio, id: k_vol_down, pin: { mcp23xxx: mcp, number: 10, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
-      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 10 } ] }
+      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 10 }, script.execute: { id: key_repeat, k: 10 } ] }
   - { platform: gpio, id: k_vol_up, pin: { mcp23xxx: mcp, number: 11, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
-      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 11 } ] }
+      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 11 }, script.execute: { id: key_repeat, k: 11 } ] }
   - { platform: gpio, id: k_ch_down, pin: { mcp23xxx: mcp, number: 12, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
-      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 12 } ] }
+      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 12 }, script.execute: { id: key_repeat, k: 12 } ] }
   - { platform: gpio, id: k_mute, pin: { mcp23xxx: mcp, number: 14, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
       filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 14 } ] }
   - { platform: gpio, id: k_ch_up, pin: { mcp23xxx: mcp, number: 15, mode: { input: true, pullup: true }, inverted: true, interrupt: CHANGE },
-      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 15 } ] }
+      filters: [ lambda: 'if (!id(g_board_ok)) return {}; return x;', delayed_on: 10ms ], on_press: [ script.execute: { id: press, k: 15 }, script.execute: { id: key_repeat, k: 15 } ] }
   # crease roller (case v5/v6): EC11 A/B on the two spare pins, GPB1 (pin 2) and GPB5 (pin 6), C to
   # GND; hand-wired from the EC11's carrier board, no PCB change. v6 has no wheel press (OK selects),
   # so the EC11's switch pins stay unconnected. Raw levels, no debounce delay: the decoder ignores

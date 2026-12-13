@@ -49,16 +49,56 @@ def _member(entity: dict, device: dict, states: dict) -> dict:
     return m
 
 
-def _number_member(entity_id: str, states: dict) -> dict:
+def _num(x):
+    """3.0 -> 3, 0.5 -> 0.5: whole numbers go out as ints."""
+    return int(x) if float(x).is_integer() else x
+
+
+def _number_member(entity_id: str, states: dict, name: str = "Brightness") -> dict:
     st = states.get(entity_id, {})
     attrs = st.get("attributes", {})
     lo, hi = attrs.get("min", 0), attrs.get("max", 100)
+    m = {"n": name, "s": "offline" if st.get("state", "unavailable") in OFFLINE else "on"}
     try:
-        pct = round((float(st.get("state")) - lo) * 100 / (hi - lo))
+        value = float(st.get("state"))
+        pct = round((value - lo) * 100 / (hi - lo))
     except (TypeError, ValueError, ZeroDivisionError):
-        pct = 0
-    return {"n": "Brightness", "s": "offline" if st.get("state", "unavailable") in OFFLINE else "on",
-            "b": max(0, min(100, pct)), "lo": lo, "hi": hi}
+        value, pct = None, 0
+    m.update({"b": max(0, min(100, pct)), "lo": lo, "hi": hi})
+    if value is not None:
+        m["v"] = _num(value)
+    return m
+
+
+def _power_switch(switches: list[str], by_id: dict) -> str:
+    """The switch that turns a display on and off: named for power, else the first plain switch.
+    Sorting alone is not enough: "night_clock" sorts before "matrix_display_power"."""
+    for word in ("power", "display"):
+        for i in switches:
+            if word in i.split(".", 1)[1] or word in (by_id[i].get("name") or "").lower():
+                return i
+    plain = [i for i in switches if not by_id[i].get("entity_category")]
+    return (plain or switches)[0]
+
+
+def _display_members(power: str, ids: list[str], by_id: dict, device: dict, states: dict) -> list[dict]:
+    """Every setting a display offers, as menu rows: whatever switches and numbers the device has
+    (its own and its config ones), so a setting added to the device's firmware shows up by itself.
+    Brightness first: firmware before these rows read the first row as the display's brightness."""
+    def key(i):
+        config = bool(by_id[i].get("entity_category"))
+        return (0 if "brightness" in i and i.startswith("number.") else 1 + config, i.split(".", 1)[1])
+
+    rows = []
+    for i in sorted((i for i in ids if i != power and i.startswith(("switch.", "number."))), key=key):
+        name = _member_name(by_id[i], device, states)
+        if i.startswith("number."):
+            m = {"e": i, **_number_member(i, states, name)}
+            m["st"] = _num(states.get(i, {}).get("attributes", {}).get("step", 1))
+        else:
+            m = {"e": i, **_member(by_id[i], device, states)}
+        rows.append(m)
+    return rows
 
 
 def _state(ids: list[str], states: dict) -> tuple[str, int]:
@@ -87,12 +127,17 @@ def build_home(entities: list[dict], devices: dict[str, dict], states: dict[str,
     by_id = {e["entity_id"]: e for e in entities}
     members: dict[str, list[dict]] = {}
     by_dev: dict[str, list[str]] = {}
+    config: dict[str, list[str]] = {}   # settings: only a display's menu shows them
     for e in entities:
         dev = devices.get(e.get("device_id") or "", {})
         if (e.get("area_id") or dev.get("area_id")) != area or e.get("hidden_by") or e.get("disabled_by"):
             continue
+        cat = e.get("entity_category")
+        if cat == "diagnostic":
+            continue
         # Fan timers are config entities but drive the options sheet.
-        if e.get("entity_category") and not e["entity_id"].startswith("select."):
+        if cat and not e["entity_id"].startswith("select."):
+            config.setdefault(e.get("device_id") or e["entity_id"], []).append(e["entity_id"])
             continue
         by_dev.setdefault(e.get("device_id") or e["entity_id"], []).append(e["entity_id"])
 
@@ -113,9 +158,12 @@ def build_home(entities: list[dict], devices: dict[str, dict], states: dict[str,
             tiles.append(_tile(dev_id, "fan", name, "fan", "fan", fans[:1], states, speed, opts))
             continue
         if switches and numbers and not lights:
-            tiles.append(_tile(dev_id, "display", name, "display", "clock", switches[:1], states,
-                               lambda _on: "On", {"brightness": numbers[0]}))
-            members[tiles[-1]["id"]] = [_number_member(numbers[0], states)]
+            power = _power_switch(switches, by_id)
+            bright = next((i for i in numbers if "brightness" in i), numbers[0])
+            tiles.append(_tile(dev_id, "display", name, "display", "clock", [power], states,
+                               lambda _on: "On", {"brightness": bright}))
+            members[tiles[-1]["id"]] = _display_members(
+                power, ids + config.get(dev_id, []), by_id, devices.get(dev_id, {}), states)
             continue
         if lights:
             tiles.append(_tile(dev_id, "lights", f"{name} lights", "lights", "bulb", lights, states,

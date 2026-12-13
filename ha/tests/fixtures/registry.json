@@ -221,16 +221,9 @@
    "device_id": "671628fe479aadc604ea5f1c08b38742",
    "disabled_by": null,
    "entity_category": null,
-   "entity_id": "number.living_room_weather_matrix_matrix_brightness",
-   "hidden_by": null
-  },
-  {
-   "area_id": null,
-   "device_id": "671628fe479aadc604ea5f1c08b38742",
-   "disabled_by": null,
-   "entity_category": null,
    "entity_id": "switch.living_room_weather_matrix_matrix_display_power",
-   "hidden_by": null
+   "hidden_by": null,
+   "name": "Matrix Display Power"
   },
   {
    "area_id": null,
@@ -319,6 +312,150 @@
    "entity_category": null,
    "entity_id": "light.desktop_automation_onboard_led",
    "hidden_by": null
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "diagnostic",
+   "entity_id": "button.living_room_matrix_clock_restart",
+   "hidden_by": null,
+   "name": "Restart"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "number.living_room_matrix_clock_day_brightness",
+   "hidden_by": null,
+   "name": "Day Brightness"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "number.living_room_matrix_clock_evening_brightness",
+   "hidden_by": null,
+   "name": "Evening Brightness"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "number.living_room_matrix_clock_night_end_hour",
+   "hidden_by": null,
+   "name": "Night End Hour"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "number.living_room_matrix_clock_night_start_hour",
+   "hidden_by": null,
+   "name": "Night Start Hour"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "number.living_room_matrix_clock_seconds_per_page",
+   "hidden_by": null,
+   "name": "Seconds Per Page"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "diagnostic",
+   "entity_id": "sensor.living_room_matrix_clock_uptime",
+   "hidden_by": null,
+   "name": "Uptime"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "diagnostic",
+   "entity_id": "sensor.living_room_matrix_clock_wifi_signal",
+   "hidden_by": null,
+   "name": "WiFi Signal"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": null,
+   "entity_id": "switch.living_room_matrix_clock_night_clock",
+   "hidden_by": null,
+   "name": "Night Clock"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "config",
+   "entity_id": "switch.living_room_matrix_clock_page_date",
+   "hidden_by": null,
+   "name": "Page Date"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "config",
+   "entity_id": "switch.living_room_matrix_clock_page_print",
+   "hidden_by": null,
+   "name": "Page Print"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "config",
+   "entity_id": "switch.living_room_matrix_clock_page_time",
+   "hidden_by": null,
+   "name": "Page Time"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "config",
+   "entity_id": "switch.living_room_matrix_clock_page_timer",
+   "hidden_by": null,
+   "name": "Page Timer"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "config",
+   "entity_id": "switch.living_room_matrix_clock_page_weather",
+   "hidden_by": null,
+   "name": "Page Weather"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "config",
+   "entity_id": "switch.living_room_matrix_clock_page_weather_extras",
+   "hidden_by": null,
+   "name": "Page Weather Extras"
+  },
+  {
+   "area_id": null,
+   "device_id": "671628fe479aadc604ea5f1c08b38742",
+   "disabled_by": null,
+   "entity_category": "diagnostic",
+   "entity_id": "switch.living_room_matrix_clock_pixel_test",
+   "hidden_by": null,
+   "name": "Pixel Test"
   }
  ]
 }

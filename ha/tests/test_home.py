@@ -32,7 +32,8 @@ def test_tiles_for_living_room():
     assert fan["options"] == {"led": "light.tv_fan_led", "speed_count": 6, "timer": "select.tv_fan_set_timer"}
     clock = tile(ts, "Matrix clock")
     assert clock["kind"] == "display" and clock["icon"] == "clock"
-    assert clock["options"] == {"brightness": "number.living_room_weather_matrix_matrix_brightness"}
+    assert clock["entities"] == ["switch.living_room_weather_matrix_matrix_display_power"]
+    assert clock["options"] == {"brightness": "number.living_room_matrix_clock_day_brightness"}
     assert tile(ts, "Cabinet power")["icon"] == "plug" and len(tile(ts, "Cabinet power")["entities"]) == 3
     assert tile(ts, "Cabinet lights")["entities"] == sorted(CAB_LIGHTS)
 
@@ -67,11 +68,69 @@ def test_members_list_each_light_with_brightness():
     assert tile(ts, "TV fan")["id"] not in members
 
 
-def test_display_member_is_its_brightness():
-    num = "number.living_room_weather_matrix_matrix_brightness"
-    st = states(**{num: {"state": "64", "attributes": {"min": 0, "max": 255}}})
+MX = "living_room_matrix_clock_"
+
+
+def _num(state, lo, hi, step=1):
+    return {"state": state, "attributes": {"min": lo, "max": hi, "step": step}}
+
+
+def test_display_power_is_the_power_switch_not_the_first_switch():
+    # "night_clock" sorts before "...matrix_display_power"; the tile must still drive the power.
+    st = states(**{f"switch.{MX}night_clock": {"state": "on", "attributes": {}},
+                   "switch.living_room_weather_matrix_matrix_display_power": {"state": "off", "attributes": {}}})
+    clock = tile(build_tiles(REG["entities"], REG["devices"], st, "living_room"), "Matrix clock")
+    assert clock["entities"] == ["switch.living_room_weather_matrix_matrix_display_power"]
+    assert clock["state"] == "off"
+
+
+def test_display_members_are_every_setting_brightness_first():
+    st = states(**{f"number.{MX}day_brightness": _num("3.0", 0, 15),
+                   f"number.{MX}evening_brightness": _num("1.0", 0, 15),
+                   f"number.{MX}night_start_hour": _num("23.0", 0, 23),
+                   f"number.{MX}night_end_hour": _num("5.0", 0, 23),
+                   f"number.{MX}seconds_per_page": _num("15.0", 5, 60, 5),
+                   f"switch.{MX}night_clock": {"state": "on", "attributes": {}},
+                   f"switch.{MX}page_weather": {"state": "unavailable", "attributes": {}}})
     ts, members = build_home(REG["entities"], REG["devices"], st, "living_room")
-    assert members[tile(ts, "Matrix clock")["id"]] == [{"n": "Brightness", "s": "on", "b": 25, "lo": 0, "hi": 255}]
+    rows = members[tile(ts, "Matrix clock")["id"]]
+    assert [(m["n"], m["e"]) for m in rows] == [
+        ("Day brightness", f"number.{MX}day_brightness"),
+        ("Evening brightness", f"number.{MX}evening_brightness"),
+        ("Night clock", f"switch.{MX}night_clock"),
+        ("Night end hour", f"number.{MX}night_end_hour"),
+        ("Night start hour", f"number.{MX}night_start_hour"),
+        ("Seconds per page", f"number.{MX}seconds_per_page"),
+        ("Page date", f"switch.{MX}page_date"),
+        ("Page print", f"switch.{MX}page_print"),
+        ("Page time", f"switch.{MX}page_time"),
+        ("Page timer", f"switch.{MX}page_timer"),
+        ("Page weather", f"switch.{MX}page_weather"),
+        ("Page weather extras", f"switch.{MX}page_weather_extras"),
+    ]
+    by = {m["e"]: m for m in rows}
+    assert by[f"number.{MX}day_brightness"] == {"e": f"number.{MX}day_brightness", "n": "Day brightness",
+                                                "s": "on", "b": 20, "lo": 0, "hi": 15, "v": 3, "st": 1}
+    assert by[f"number.{MX}seconds_per_page"]["st"] == 5 and by[f"number.{MX}seconds_per_page"]["v"] == 15
+    assert by[f"switch.{MX}night_clock"] == {"e": f"switch.{MX}night_clock", "n": "Night clock", "s": "on"}
+    assert by[f"switch.{MX}page_weather"]["s"] == "offline"
+    # diagnostics (restart, pixel test, uptime) and the power switch itself are not menu rows
+    assert not any(k.endswith(("restart", "pixel_test", "uptime", "display_power")) for k in by)
+
+
+def test_a_new_matrix_setting_shows_up_without_code_changes():
+    extra = {"area_id": None, "device_id": "671628fe479aadc604ea5f1c08b38742", "disabled_by": None,
+             "entity_category": "config", "entity_id": f"switch.{MX}page_moon", "hidden_by": None,
+             "name": "Page Moon"}
+    st = states(**{f"switch.{MX}page_moon": {"state": "on", "attributes": {}}})
+    ts, members = build_home(REG["entities"] + [extra], REG["devices"], st, "living_room")
+    rows = members[tile(ts, "Matrix clock")["id"]]
+    assert {"e": f"switch.{MX}page_moon", "n": "Page moon", "s": "on"} in rows
+
+
+def test_config_switches_stay_out_of_other_tiles():
+    ids = {e for t in tiles() for e in t["entities"]}
+    assert not any("page_" in i or "pixel_test" in i for i in ids)
 
 
 def test_unavailable_is_offline_not_off():

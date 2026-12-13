@@ -5,7 +5,9 @@
 #pragma once
 
 #include <ArduinoJson.h>
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <map>
@@ -867,8 +869,11 @@ struct Tile {
 // One row of a tile's menu (a light, a relay, a display's brightness), in the order of the tile's entities.
 struct Member {
   std::string name, state;
+  std::string entity;      // a display setting's own entity; empty in the older per-tile rows
   int bri = -1;            // percent; -1 = no brightness
   float lo = 0, hi = 100;  // a number's range
+  float step = 0;          // a number's step; 0 = not a number
+  float value = NAN;       // a number's value as is; NAN = unknown
 };
 struct HomePage {
   lv_obj_t *page, *grid;
@@ -919,6 +924,9 @@ inline void parse_members(const std::string &json) {
       mem.bri = m["b"] | -1;
       mem.lo = m["lo"] | 0.0f;
       mem.hi = m["hi"] | 100.0f;
+      mem.entity = m["e"] | "";
+      if (m["lo"].is<float>()) mem.step = m["st"] | 1.0f;
+      mem.value = m["v"] | NAN;
       list.push_back(mem);
     }
   }
@@ -1195,9 +1203,10 @@ struct GRow {
   std::string name, entities;   // what the toggle acts on
   std::string dimmable;         // what the slider acts on (empty: no slider)
   bool on = false, has_toggle = true, number = false, all = false;
+  bool setting = false;         // a display setting: name and value above a full-width slider
   int bri = -1;
-  float lo = 0, hi = 100;
-  lv_obj_t *tog = nullptr, *fill = nullptr, *knob = nullptr;
+  float lo = 0, hi = 100, step = 1, value = NAN;
+  lv_obj_t *tog = nullptr, *fill = nullptr, *knob = nullptr, *val = nullptr;
   int tx = 0, tw = 0;           // slider track, in the row
 };
 struct GroupSheet {
@@ -1239,6 +1248,25 @@ inline std::vector<GRow> group_rows(const Tile &t) {
     power.entities = t.entities;
     power.on = t.state == "on";
     rows.push_back(power);
+    // Rows that name their entity: every setting the display has, as HA lists them, so a setting
+    // added to the display's firmware appears here without a change to this one.
+    if (!mem.empty() && !mem[0].entity.empty()) {
+      for (const Member &m : mem) {
+        GRow r;
+        r.name = m.name;
+        r.entities = m.entity;
+        r.on = m.state == "on";
+        if (m.step > 0) {
+          r.dimmable = m.entity;
+          r.has_toggle = false;
+          r.number = r.setting = true;
+          r.bri = m.bri < 0 ? 0 : m.bri;
+          r.lo = m.lo, r.hi = m.hi, r.step = m.step, r.value = m.value;
+        }
+        rows.push_back(r);
+      }
+      return rows;
+    }
     if (!t.brightness.empty()) {
       GRow b;
       b.name = "Brightness";
@@ -1280,8 +1308,24 @@ inline std::vector<GRow> group_rows(const Tile &t) {
   return rows;
 }
 
+// A number's value for a slider position, on its step and in its range.
+inline float number_at(const GRow &r, int pct) {
+  float v = r.lo + (r.hi - r.lo) * pct / 100.0f;
+  if (r.step > 0) v = r.lo + roundf((v - r.lo) / r.step) * r.step;
+  return std::max(r.lo, std::min(r.hi, v));
+}
+
+inline std::string number_text(float v) {
+  if (std::isnan(v)) return "-";
+  char b[16];
+  if (fabsf(v - roundf(v)) < 0.001f) snprintf(b, sizeof b, "%d", (int) lroundf(v));
+  else snprintf(b, sizeof b, "%.1f", v);
+  return b;
+}
+
 inline void group_paint(GRow &r) {
   if (r.tog) paint_toggle(r.tog, r.on);
+  if (r.val) lv_label_set_text(r.val, number_text(r.value).c_str());
   if (r.fill) {
     int x = r.tw * std::max(0, std::min(100, r.bri)) / 100;
     lv_obj_set_width(r.fill, std::max(1, x));
@@ -1308,7 +1352,11 @@ inline void group_set_level(int k, int pct) {
   if (k < 0 || k >= (int) gs.rows.size()) return;
   GRow &r = gs.rows[k];
   r.bri = pct;
-  if (r.number) {
+  if (r.setting) {
+    r.value = number_at(r, pct);
+    r.bri = r.hi > r.lo ? (int) lroundf((r.value - r.lo) * 100 / (r.hi - r.lo)) : 0;
+    if (hooks.ha) hooks.ha("number", r.dimmable, number_text(r.value));
+  } else if (r.number) {
     if (hooks.ha) hooks.ha("number", r.dimmable, std::to_string((int) lroundf(r.lo + (r.hi - r.lo) * pct / 100.0f)));
   } else {
     r.bri = std::max(1, pct);   // 0 would switch the light off; that is the toggle's job
@@ -1354,9 +1402,12 @@ inline void group_slider_event(lv_event_t *e) {
     if (!gs.dragging && std::abs((int) p.x - gs.press_x) >= 6) gs.dragging = true;
     if (gs.dragging) {
       int keep = r.bri;
+      float keep_v = r.value;
       r.bri = pct;
+      if (r.setting) r.value = number_at(r, pct);   // the value under the finger, before it is sent
       group_paint(r);
       r.bri = keep;
+      r.value = keep_v;
     }
   } else if (code == LV_EVENT_RELEASED && gs.drag_row == k) {
     bool tap_on_track = !gs.dragging && x >= -12 && x <= r.tw + 12;
@@ -1393,15 +1444,30 @@ inline void open_group(const std::string &tile_id) {
     lv_obj_set_scroll_dir(gs.list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(gs.list, LV_SCROLLBAR_MODE_OFF);
   }
-  bool sliders = false;   // some row has a slider beside its switch: switches keep to the right
-  for (auto &r : gs.rows) sliders = sliders || (!r.dimmable.empty() && r.has_toggle);
+  bool sliders = false;   // some row has a slider: switches keep to the right
+  for (auto &r : gs.rows) sliders = sliders || (!r.dimmable.empty() && (r.has_toggle || r.setting));
   for (int k = 0; k < n; k++) {
     GRow &r = gs.rows[k];
     std::string id = std::to_string(k);
     lv_obj_t *row = box(gs.list, 0, 44 * k, 240, 44, WHITE, LV_OPA_TRANSP);
     bool slider = !r.dimmable.empty();
-    text(row, 14, 13, slider ? 86 : 156, slider ? R.f14 : R.f15, WHITE, r.name.c_str());
-    if (slider) {
+    if (r.setting) {
+      // name and value on top, the slider across the row below them
+      text(row, 14, 4, 160, R.f14, WHITE, r.name.c_str());
+      r.val = text(row, 176, 4, 50, R.f14, WHITE, "", LV_TEXT_ALIGN_RIGHT);
+      r.tx = 14;
+      r.tw = 240 - 14 - 14;
+      lv_obj_t *hit = nm(box(row, 0, 0, 240, 44, WHITE, LV_OPA_TRANSP), "row_grp_sl_" + id);
+      lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
+      for (auto c : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+        lv_obj_add_event_cb(hit, group_slider_event, c, (void *) (intptr_t) k);
+      lv_obj_t *track = box(hit, r.tx, 30, r.tw, 5, GREY, LV_OPA_COVER, 2);
+      r.fill = box(track, 0, 0, 1, 5, WHITE, LV_OPA_COVER, 2);
+      r.knob = box(hit, r.tx, 23, 18, 18, WHITE, LV_OPA_COVER, 9);
+    } else {
+      text(row, 14, 13, slider ? 86 : 156, slider ? R.f14 : R.f15, WHITE, r.name.c_str());
+    }
+    if (slider && !r.setting) {
       // the hit area ends 8 px before the toggle's; without a toggle it takes the whole row
       int hit_w = r.has_toggle ? 176 : 240;
       r.tx = 106;
@@ -1447,6 +1513,7 @@ inline void refresh_group() {
   for (size_t i = 0; i < fresh.size(); i++) {
     gs.rows[i].on = fresh[i].on;
     gs.rows[i].bri = fresh[i].bri;
+    gs.rows[i].value = fresh[i].value;
     group_paint(gs.rows[i]);
   }
 }

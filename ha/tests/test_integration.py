@@ -161,6 +161,13 @@ async def test_home_sensor_lists_living_room_tiles(hass, mock_adb):
     assert next(t for t in json.loads(attrs["tiles"]) if t["name"] == "TV fan")["label"] == "Speed 3"
     lights = next(t for t in json.loads(attrs["tiles"]) if t["name"] == "Cabinet lights")
     assert [m["n"] for m in json.loads(attrs["members"])[lights["id"]]][0] == "Bottom light"
+    # a matrix setting (a config switch, not a tile entity) still refreshes the menu when it changes
+    page = "switch.living_room_matrix_clock_page_weather"
+    hass.states.async_set(page, "on", {})
+    await hass.async_block_till_done()
+    attrs = hass.states.get("sensor.umote_home").attributes
+    clock = next(t for t in json.loads(attrs["tiles"]) if t["name"] == "Matrix clock")
+    assert next(m for m in json.loads(attrs["members"])[clock["id"]] if m["e"] == page)["s"] == "on"
 
 
 async def test_artwork_entity_unavailable_without_art(hass, mock_adb):

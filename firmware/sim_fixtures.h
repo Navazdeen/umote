@@ -37,6 +37,22 @@ inline const char *SIM_MEMBERS = R"({
  "c_display":[{"n":"Brightness","s":"on","b":25,"lo":0,"hi":255}],
  "d_power":[{"n":"Relay 1","s":"off"},{"n":"Relay 2","s":"on"},{"n":"Relay 3","s":"off"}]})";
 
+// The weather matrix as HA lists it now: every setting is a row that names its entity.
+inline const char *SIM_MATRIX_MEMBERS = R"({
+ "c_display":[
+  {"e":"number.day","n":"Day brightness","s":"on","b":20,"lo":0,"hi":15,"v":3,"st":1},
+  {"e":"number.eve","n":"Evening brightness","s":"on","b":7,"lo":0,"hi":15,"v":1,"st":1},
+  {"e":"switch.nc","n":"Night clock","s":"on"},
+  {"e":"number.ne","n":"Night end hour","s":"on","b":22,"lo":0,"hi":23,"v":5,"st":1},
+  {"e":"number.ns","n":"Night start hour","s":"on","b":100,"lo":0,"hi":23,"v":23,"st":1},
+  {"e":"number.ps","n":"Seconds per page","s":"on","b":18,"lo":5,"hi":60,"v":15,"st":5},
+  {"e":"switch.pd","n":"Page date","s":"on"},
+  {"e":"switch.pp","n":"Page print","s":"off"},
+  {"e":"switch.pt","n":"Page time","s":"on"},
+  {"e":"switch.pti","n":"Page timer","s":"on"},
+  {"e":"switch.pw","n":"Page weather","s":"offline"},
+  {"e":"switch.pe","n":"Page weather extras","s":"on"}]})";
+
 // Returns false for an unknown fixture name.
 inline bool sim_load_fixture(const std::string &f, int64_t now_ms) {
   if (f == "boot") return true;   // nothing from HA yet
@@ -74,14 +90,14 @@ inline bool sim_load_fixture(const std::string &f, int64_t now_ms) {
   } else if (f == "soundbar") {
     ui::show_page(1);
   } else if (f == "home" || f == "home_focus_each" || f == "options_fan" || f == "options_lights" ||
-             f == "options_switches" || f == "options_display" || f == "picker") {
+             f == "options_switches" || f == "options_display" || f == "options_matrix" || f == "picker") {
     ui::parse_tiles(SIM_TILES);
-    ui::parse_members(SIM_MEMBERS);
+    ui::parse_members(f == "options_matrix" ? SIM_MATRIX_MEMBERS : SIM_MEMBERS);
     ui::render_home();
     ui::show_page(2);
     if (f == "options_fan") ui::open_options(0);
     if (f == "options_lights") ui::open_options(1);
-    if (f == "options_display") ui::open_options(2);
+    if (f == "options_display" || f == "options_matrix") ui::open_options(2);
     if (f == "options_switches") ui::open_options(3);
     if (f == "picker") ui::open_page_picker(2);
   } else if (f == "settings" || f == "wifi_scan" || f == "keypad" || f == "keypad_pick" || f == "about") {
@@ -211,6 +227,33 @@ inline bool sim_load_fixture(const std::string &f, int64_t now_ms) {
       ok &= i < 6 && calls[i] == want[i];
     }
     printf("hold_menu: %s\n", ok ? "PASS" : "FAIL");
+    exit(ok ? 0 : 3);
+  } else if (f == "matrix_menu") {
+    // A display whose rows name their entities gets one row per setting: power, then sliders that
+    // send the number on its step, and switches that act on their own entity.
+    static std::vector<std::string> calls;
+    ui::hooks.ha = [](const std::string &k, const std::string &e, const std::string &v) { calls.push_back(k + " " + e + " " + v); };
+    ui::parse_tiles(SIM_TILES);
+    ui::parse_members(SIM_MATRIX_MEMBERS);
+    ui::render_home();
+    ui::open_options(2);
+    bool ok = ui::gs.root && ui::gs.rows.size() == 13 && ui::gs.rows[0].name == "Power";
+    ok &= ui::gs.rows[1].setting && ui::gs.rows[1].value == 3 && ui::gs.rows[3].has_toggle && ui::gs.rows[3].on;
+    ui::group_set_level(1, 50);                                      // Day: 7.5 of 0..15 -> 8
+    ui::group_set_level(6, 50);                                      // Seconds: 32.5 of 5..60 -> 35 (step 5)
+    ui::group_toggle(3);                                             // Night clock off
+    ui::group_toggle(0);                                             // display power off
+    const char *want[] = {"number number.day 8", "number number.ps 35", "off switch.nc ", "off switch.m "};
+    ok &= calls.size() == 4;
+    for (size_t i = 0; i < calls.size(); i++) {
+      printf("  %s\n", calls[i].c_str());
+      ok &= i < 4 && calls[i] == want[i];
+    }
+    ok &= ui::gs.rows[6].value == 35;
+    ui::parse_members(SIM_MATRIX_MEMBERS);                           // HA reports again
+    ui::refresh_group();
+    ok &= ui::gs.rows[6].value == 15 && ui::gs.rows[3].on;
+    printf("matrix_menu: %s\n", ok ? "PASS" : "FAIL");
     exit(ok ? 0 : 3);
   } else if (f == "dim_guard") {
     // On a dimmed screen a touch only wakes it: the tile under the finger is not pressed.

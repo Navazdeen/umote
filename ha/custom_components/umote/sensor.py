@@ -94,6 +94,7 @@ class HomeSensor(SensorEntity):
         self._tiles, self._members = build_home(entities, devices, states, AREA)
         self._ids = {i for t in self._tiles for i in t["entities"]}
         self._ids |= {t["options"]["brightness"] for t in self._tiles if t["options"].get("brightness")}
+        self._ids |= {m["e"] for rows in self._members.values() for m in rows if m.get("e")}
 
     @property
     def native_value(self) -> int:
